@@ -254,26 +254,24 @@ def build_eval_dataset(
                     "include_reason": True,
                 },
             ),
-            # 10. No meta-commentary in conclusion
+            # 10. Conclusion structure: clear audible transition marker
             LLMJudge(
                 rubric=(
                     "Examine ONLY the conclusion section of the output (the "
                     "final section after all body sections). The conclusion "
-                    "must NOT begin with any self-referential or meta-commentary "
-                    "sentence. Specifically, it must NOT open with phrases like "
-                    "'To conclude this mergecast,' 'As we synthesize the "
-                    "insights,' 'In this briefing we covered,' 'Here are the "
-                    "key takeaways,' 'Let us now recap,' or any similar "
-                    "framing that describes what the conclusion is about to do. "
-                    "Instead, the conclusion must begin IMMEDIATELY with a "
-                    "substantive takeaway — typically starting with the name "
-                    "of a podcast, guest, or a direct insight. The principle "
-                    "is 'demonstrate, do not explicate.'"
+                    "MUST open with a clear, unmistakable audible marker that "
+                    "tells the passive listener the body content is over and "
+                    "the wrap-up has begun. Specifically, the conclusion must "
+                    "begin with the phrase 'This concludes the mergecast. "
+                    "Here are the takeaways.' or something very close to it. "
+                    "After this marker, the conclusion goes directly into "
+                    "podcast-by-podcast takeaways. The conclusion must NOT "
+                    "contain verbose or editorial preambles."
                 ),
                 model=judge_model,
                 model_settings=judge_settings,
                 assertion={
-                    "evaluation_name": "no_meta_commentary",
+                    "evaluation_name": "conclusion_structure",
                     "include_reason": True,
                 },
             ),

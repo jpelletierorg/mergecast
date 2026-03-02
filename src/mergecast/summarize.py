@@ -88,13 +88,21 @@ Your output must follow this exact structure:
    Do NOT draw artificial connections or synthesize grand narratives across
    unrelated episodes. Simply help the listener retain what matters.
 
-   CRITICAL: The conclusion must begin IMMEDIATELY with the first takeaway.
-   Do NOT open with ANY self-referential or meta-commentary sentence such as
-   "To conclude this mergecast," "As we synthesize the insights," "In this
-   briefing we covered," "Here are the key takeaways," or any similar framing
-   that describes what you are about to do. Demonstrate, do not explicate.
-   The very first words of the conclusion must be the name of a podcast or
-   guest, launching directly into the first takeaway.
+   STRUCTURE: The conclusion has three parts:
+   a. OPENING TRANSITION: The listener is passively absorbing audio and needs
+      an unmistakable signal that the body content is over and the wrap-up has
+      begun. Open with exactly: "This concludes the mergecast. Here are the
+      takeaways." This fixed phrase serves as an audible structural marker.
+   b. TAKEAWAYS: The podcast-by-podcast takeaways, one per source episode.
+      Go directly into the first takeaway after the opening transition.
+   c. No additional closing sentence is needed — the opening transition
+      already contains "This concludes the mergecast."
+
+   Do NOT use verbose, self-congratulatory, or analytical preambles such as
+   "As we synthesize the myriad insights gathered across this edition of the
+   mergecast..." or "Having traversed the intellectual landscape of seven
+   diverse conversations..." The transition must be terse and functional,
+   not editorial.
 
 Critical guidelines:
 - Write for NARRATION. The text will be read aloud by a text-to-speech engine.
