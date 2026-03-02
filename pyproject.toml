@@ -1,0 +1,27 @@
+[project]
+name = "mergecast"
+version = "0.1.0"
+description = "Podcast compression pipeline: merge multiple podcasts into a single condensed audio briefing"
+readme = "README.md"
+authors = [
+    { name = "Jonathan Pelletier", email = "jonathanp@untestament.ca" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "assemblyai>=0.52.4",
+    "elevenlabs>=2.37.0",
+    "feedparser>=6.0.12",
+    "httpx>=0.28.1",
+    "pydantic-ai[openrouter]>=1.63.0",
+    "pydantic-evals>=1.63.0",
+    "pydub>=0.25.1",
+    "python-dotenv>=1.2.2",
+    "typer>=0.24.1",
+]
+
+[project.scripts]
+mergecast = "mergecast.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.10.2,<0.11.0"]
+build-backend = "uv_build"
