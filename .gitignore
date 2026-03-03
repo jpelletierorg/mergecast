@@ -11,6 +11,7 @@ wheels/
 
 # Environment variables
 .env
+client_secret.json
 
 # Mergecast cache and output
 .mergecast/

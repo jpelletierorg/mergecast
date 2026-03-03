@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import Any, cast
 
 from pydantic_ai import Agent
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.models.openrouter import OpenRouterModel
 from pydantic_ai.providers.openrouter import OpenRouterProvider
 
@@ -42,16 +44,15 @@ Your output must follow this exact structure:
 
 1. INTRODUCTION: The introduction must contain EXACTLY the following four
    elements in order, and NOTHING ELSE:
-   a. One sentence explaining that this is a mergecast, an AI-generated summary
+   a. One sentence explaining that this is mergecast, an AI-generated summary
       that extracts essential actionable ideas from multiple podcasts into a
       fixed-length audio format. Keep this to a single sentence.
    b. State the generation date and introduce the source list: "This edition
       was generated on {generation_date} and draws from the following episodes."
-   c. Enumerate every source podcast as DISTINCT, SEPARATE items. Use ordinal
-      markers to make each entry clearly its own item. Example format:
-      "First, The Lex Fridman Podcast, episode 492, titled The Science Behind
-      Nuclear Fusion, hosted by Lex Fridman. Second, The Huberman Lab podcast,
-      episode 270, titled Optimize Your Sleep, hosted by Andrew Huberman."
+   c. Enumerate every source podcast as DISTINCT, SEPARATE items. 
+      here is an example:
+      "The Lex Fridman Podcast, episode 492: The Science Behind
+      Nuclear Fusion. The Huberman Lab podcast, episode 270: Optimize Your Sleep."
       Continue with "Third," "Fourth," etc. for every source.
    d. One short transition sentence such as "Let us begin."
    STOP after the transition sentence. The introduction must NOT contain ANY
@@ -190,14 +191,17 @@ def _build_prompt(
     return "\n".join(parts)
 
 
-def _get_model() -> OpenRouterModel:
+def _get_model(model_name: str | None = None) -> OpenRouterModel:
     """Create the OpenRouter model instance."""
     api_key = os.environ.get("OPENROUTER_API_KEY")
     if not api_key:
         raise RuntimeError("OPENROUTER_API_KEY environment variable is not set")
 
+    configured_model = os.environ.get("OPENROUTER_MODEL")
+    selected_model = model_name or configured_model or "google/gemini-3.1-pro-preview"
+
     return OpenRouterModel(
-        "google/gemini-3.1-pro-preview",
+        selected_model,
         provider=OpenRouterProvider(api_key=api_key),
     )
 
@@ -206,6 +210,7 @@ def _create_agent(
     num_episodes: int,
     target_minutes: int,
     generation_date: str,
+    model_name: str | None = None,
 ) -> Agent[None, MergecastScript]:
     """Create the summarizer agent with dynamically computed instructions."""
     structure = _compute_structure(num_episodes, target_minutes)
@@ -224,8 +229,23 @@ def _create_agent(
         structure["target_words"],
     )
 
+    provider_name = os.environ.get("OPENROUTER_PROVIDER", "google-ai-studio")
+    require_parameters = os.environ.get(
+        "OPENROUTER_REQUIRE_PARAMETERS", "1"
+    ).strip().lower() not in {"0", "false", "no"}
+
     return Agent(
-        model=_get_model(),
+        model=_get_model(model_name=model_name),
+        model_settings=cast(
+            Any,
+            {
+                "openrouter_provider": {
+                    "only": [provider_name],
+                    "allow_fallbacks": False,
+                    "require_parameters": require_parameters,
+                }
+            },
+        ),
         output_type=MergecastScript,
         instructions=instructions,
         output_retries=3,
@@ -253,17 +273,34 @@ async def generate_script(
             f"max ~{max_tokens:,}). Reduce the number of episodes."
         )
 
+    model_name = os.environ.get("OPENROUTER_MODEL", "google/gemini-3.1-pro-preview")
+    provider_name = os.environ.get("OPENROUTER_PROVIDER", "google-ai-studio")
     log.info(
-        "Sending ~%s tokens to google/gemini-3.1-pro-preview "
-        "(from %d episodes, targeting %d min / %d words)...",
+        "Sending ~%s tokens to %s via %s (from %d episodes, targeting %d min / %d words)...",
         f"{estimated_tokens:,}",
+        model_name,
+        provider_name,
         len(episodes),
         target_minutes,
         target_minutes * WORDS_PER_MINUTE,
     )
 
-    agent = _create_agent(len(episodes), target_minutes, generation_date)
-    result = await agent.run(prompt)
+    agent = _create_agent(
+        len(episodes),
+        target_minutes,
+        generation_date,
+        model_name=model_name,
+    )
+    try:
+        result = await agent.run(prompt)
+    except ModelHTTPError as e:
+        body = str(e.body)
+        if e.status_code == 400 and "must include at least one parts field" in body:
+            raise RuntimeError(
+                "OpenRouter provider rejected Gemini request format ('parts' missing). "
+                "Try OPENROUTER_PROVIDER=google-ai-studio (default) and ensure OPENROUTER_MODEL=google/gemini-3.1-pro-preview."
+            ) from e
+        raise
     script = result.output
 
     target_words = target_minutes * WORDS_PER_MINUTE

@@ -90,6 +90,9 @@ class MergecastResult(BaseModel):
     audio_path: str | None = Field(
         default=None, description="Path to the generated audio file, if produced"
     )
+    video_path: str | None = Field(
+        default=None, description="Path to the generated video file, if produced"
+    )
     sources: list[EpisodeMetadata] = Field(
         description="Metadata for all source episodes that went into this mergecast"
     )

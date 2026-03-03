@@ -1,7 +1,7 @@
 """ElevenLabs TTS: convert script text to audio using Eleven v3.
 
-Handles chunking (v3 has a 5,000 char limit per request) and uses
-previous_request_ids for voice continuity across chunks.
+Handles chunking (v3 has a 5,000 char limit per request) and supports
+bounded concurrency for faster generation.
 """
 
 from __future__ import annotations
@@ -99,21 +99,18 @@ def chunk_text(text: str, max_chars: int = MAX_CHARS_PER_CHUNK) -> list[str]:
 
 
 def _generate_chunk_audio(
-    client: ElevenLabs,
     voice_id: str,
     model_id: str,
     text: str,
-    previous_request_ids: list[str] | None = None,
 ) -> tuple[bytes, str | None]:
     """Generate audio for a single text chunk. Returns (audio_bytes, request_id)."""
+    client = _get_client()
     kwargs: dict = {
         "voice_id": voice_id,
         "text": text,
         "model_id": model_id,
         "output_format": "mp3_44100_128",
     }
-    if previous_request_ids:
-        kwargs["previous_request_ids"] = previous_request_ids
 
     response = client.text_to_speech.convert(**kwargs)
 
@@ -121,26 +118,23 @@ def _generate_chunk_audio(
     audio_bytes = b"".join(response)
 
     # ElevenLabs doesn't return request_id in the sync convert response directly.
-    # We'll use sequential generation without previous_request_ids tracking
-    # if the API doesn't expose it. For v3, the sequential ordering itself
-    # helps with continuity.
     return audio_bytes, None
 
 
 async def generate_audio(
     script_text: str,
     output_path: str | Path,
+    tts_concurrency: int = 1,
 ) -> Path:
     """Generate full audio from script text using ElevenLabs v3.
 
-    Chunks the text, generates audio sequentially for voice continuity,
-    then concatenates all chunks into a single MP3 file.
+    Chunks the text, generates audio (optionally concurrently), then
+    concatenates all chunks into a single MP3 file.
     """
     t0 = time.monotonic()
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    client = _get_client()
     voice_id = _get_voice_id()
     model_id = _get_model_id()
 
@@ -154,50 +148,54 @@ async def generate_audio(
         voice_id,
     )
 
-    audio_segments: list[AudioSegment] = []
-    previous_request_ids: list[str] = []
-    cumulative_duration = 0.0
+    tts_concurrency = max(1, tts_concurrency)
 
-    for i, chunk in enumerate(chunks, 1):
+    async def render_chunk(index: int, chunk: str) -> tuple[int, AudioSegment]:
         chunk_t0 = time.monotonic()
         log.info(
             "  [chunk %d/%d] Generating audio for %d chars...",
-            i,
+            index,
             len(chunks),
             len(chunk),
         )
 
         # Run synchronous ElevenLabs call in thread pool
-        audio_bytes, request_id = await asyncio.to_thread(
+        audio_bytes, _request_id = await asyncio.to_thread(
             _generate_chunk_audio,
-            client,
             voice_id,
             model_id,
             chunk,
-            previous_request_ids if previous_request_ids else None,
         )
 
-        if request_id:
-            # Keep only the last 3 request IDs (API limit)
-            previous_request_ids.append(request_id)
-            if len(previous_request_ids) > 3:
-                previous_request_ids = previous_request_ids[-3:]
-
         segment = AudioSegment.from_mp3(io.BytesIO(audio_bytes))
-        audio_segments.append(segment)
-
         chunk_duration = len(segment) / 1000 / 60
-        cumulative_duration += chunk_duration
         chunk_elapsed = time.monotonic() - chunk_t0
         log.info(
-            "  [chunk %d/%d] Done: %.1f min audio generated in %.1fs "
-            "(cumulative: %.1f min)",
-            i,
+            "  [chunk %d/%d] Done: %.1f min audio generated in %.1fs",
+            index,
             len(chunks),
             chunk_duration,
             chunk_elapsed,
-            cumulative_duration,
         )
+        return index, segment
+
+    audio_segments: list[AudioSegment]
+    if tts_concurrency == 1 or len(chunks) == 1:
+        rendered = [await render_chunk(i, chunk) for i, chunk in enumerate(chunks, 1)]
+    else:
+        log.info("Generating TTS chunks concurrently (concurrency=%d)", tts_concurrency)
+        semaphore = asyncio.Semaphore(tts_concurrency)
+
+        async def render_with_limit(index: int, chunk: str) -> tuple[int, AudioSegment]:
+            async with semaphore:
+                return await render_chunk(index, chunk)
+
+        rendered = await asyncio.gather(
+            *[render_with_limit(i, chunk) for i, chunk in enumerate(chunks, 1)]
+        )
+
+    rendered.sort(key=lambda item: item[0])
+    audio_segments = [segment for _, segment in rendered]
 
     # Concatenate all segments
     log.info("Concatenating %d audio segments...", len(audio_segments))

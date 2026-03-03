@@ -12,6 +12,7 @@ from mergecast.models import MergecastResult, MergecastScript
 from mergecast.summarize import generate_script
 from mergecast.transcribe import transcribe_all
 from mergecast.tts import generate_audio
+from mergecast.video import generate_video
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +42,10 @@ async def run_pipeline(
     target_minutes: int = 45,
     output_dir: str = "output",
     script_only: bool = False,
+    tts_concurrency: int = 1,
+    with_video: bool = False,
+    video_background: str = "assets/background-youtube-1920x1080.png",
+    video_title: str = "Mergecast",
 ) -> MergecastResult:
     """Run the full mergecast pipeline.
 
@@ -54,7 +59,10 @@ async def run_pipeline(
     output_path = Path(output_dir)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
-    total_steps = 4 if script_only else 5
+    if script_only and with_video:
+        raise ValueError("Cannot generate video when --script-only is enabled")
+
+    total_steps = 4 if script_only else (6 if with_video else 5)
 
     # --- Step 1: Parse RSS feeds ---
     log.info("=" * 60)
@@ -98,14 +106,34 @@ async def run_pipeline(
 
     # --- Step 5: Generate audio ---
     audio_path_str: str | None = None
+    video_path_str: str | None = None
     if not script_only:
         log.info("")
         log.info("=" * 60)
         log.info("[Step 5/%d] Generating audio via ElevenLabs", total_steps)
         log.info("=" * 60)
         audio_file = output_path / f"mergecast_{timestamp}.mp3"
-        await generate_audio(script.full_text, audio_file)
+        await generate_audio(
+            script.full_text,
+            audio_file,
+            tts_concurrency=tts_concurrency,
+        )
         audio_path_str = str(audio_file)
+
+        if with_video:
+            log.info("")
+            log.info("=" * 60)
+            log.info("[Step 6/%d] Generating YouTube video", total_steps)
+            log.info("=" * 60)
+            video_file = output_path / f"mergecast_{timestamp}.mp4"
+            generate_video(
+                audio_path=audio_file,
+                background_path=video_background,
+                output_path=video_file,
+                title=video_title,
+                generation_date=generation_date,
+            )
+            video_path_str = str(video_file)
     else:
         log.info("Skipping audio generation (--script-only)")
 
@@ -115,6 +143,7 @@ async def run_pipeline(
         script=script,
         script_path=str(script_path),
         audio_path=audio_path_str,
+        video_path=video_path_str,
         sources=[ep.metadata for ep in transcribed],
         target_minutes=target_minutes,
     )
@@ -126,6 +155,8 @@ async def run_pipeline(
     log.info("  Script:       %s", result.script_path)
     if result.audio_path:
         log.info("  Audio:        %s", result.audio_path)
+    if result.video_path:
+        log.info("  Video:        %s", result.video_path)
     log.info("  Sources:      %d episodes", len(result.sources))
     log.info(
         "  Script length: %d words (target: %d words / %d min)",
